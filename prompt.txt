@@ -1,0 +1,153 @@
+Here is your ready-to-copy **full-fledged prompt** to paste straight into the Antigravity IDE agent panel:
+
+---
+
+> Build a complete, clean, full-stack **Movie/Show Queue & Release Tracker** web application with multi-user accounts. Use **Python (FastAPI + SQLite)** for the backend and **vanilla HTML, CSS, and JavaScript** (no Node.js, no build tools, no frontend frameworks) for the frontend.
+> #### 1. Folder Structure
+> 
+> 
+> ```text
+> movie-tracker/
+> ├── main.py
+> ├── requirements.txt
+> ├── .env.example
+> ├── README.md
+> └── static/
+>     ├── index.html
+>     ├── styles.css
+>     └── app.js
+> 
+> ```
+> 
+> 
+> Serve all files in `static/` and render `static/index.html` at `/` directly from FastAPI.
+> #### 2. Environment & Dependencies
+> 
+> 
+> * Include `requirements.txt` with: `fastapi`, `uvicorn[standard]`, `httpx`, `python-dotenv`, `bcrypt`, `PyJWT`, `pydantic`.
+> * Include `.env.example` with:
+> * `TMDB_API_KEY=your_tmdb_api_key_here`
+> * `SECRET_KEY=replace_with_a_long_random_string`
+> 
+> 
+> * Load environment variables via `python-dotenv`. Never expose `TMDB_API_KEY` or `SECRET_KEY` to the frontend.
+> * Return clear JSON errors if `TMDB_API_KEY` is missing or invalid.
+> 
+> 
+> #### 3. Database Schema (SQLite `./tracker.db` via Python's built-in `sqlite3`)
+> 
+> 
+> Auto-create tables on server startup and enable foreign keys (`PRAGMA foreign_keys = ON;`):
+> * **`users`**
+> * `id` INTEGER PRIMARY KEY AUTOINCREMENT
+> * `username` TEXT UNIQUE NOT NULL
+> * `password_hash` TEXT NOT NULL
+> * `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+> 
+> 
+> * **`queue_items`**
+> * `id` INTEGER PRIMARY KEY AUTOINCREMENT
+> * `user_id` INTEGER NOT NULL REFERENCES `users(id)` ON DELETE CASCADE
+> * `tmdb_id` INTEGER NOT NULL
+> * `media_type` TEXT NOT NULL (`'movie'` or `'tv'`)
+> * `title` TEXT NOT NULL
+> * `poster_path` TEXT
+> * `release_date` TEXT
+> * `overview` TEXT
+> * `status` TEXT NOT NULL DEFAULT `'plan_to_watch'` (`'plan_to_watch'`, `'watching'`, `'done'`)
+> * `rating` INTEGER (nullable, 1–5)
+> * `note` TEXT DEFAULT `''`
+> * `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+> * `UNIQUE(user_id, tmdb_id, media_type)` so each user has an isolated queue with no duplicates.
+> 
+> 
+> 
+> 
+> #### 4. Authentication & Security
+> 
+> 
+> * Hash passwords using `bcrypt` (never store plaintext passwords).
+> * Issue a signed JWT stored in an `httpOnly`, `SameSite=Lax` cookie (`access_token`).
+> * Create a reusable FastAPI dependency (`get_current_user`) that reads and validates the cookie and returns the user row or raises `401 Unauthorized`.
+> * Validate username length (3–30 chars) and password length (min 6 chars) with Pydantic.
+> * Auth endpoints:
+> * `POST /api/auth/register` — creates user, hashes password, sets session cookie, returns `{ id, username }`.
+> * `POST /api/auth/login` — verifies credentials, sets session cookie, returns `{ id, username }`.
+> * `POST /api/auth/logout` — clears session cookie.
+> * `GET /api/auth/me` — returns `{ id, username }` if authenticated, otherwise `401`.
+> 
+> 
+> 
+> 
+> #### 5. Application API Routes (all protected by `get_current_user`)
+> 
+> 
+> * **`GET /api/search?q=`**
+> * Proxies TMDB `GET [https://api.themoviedb.org/3/search/multi](https://api.themoviedb.org/3/search/multi)` using `httpx.AsyncClient` and query param `api_key`.
+> * Add a simple in-memory TTL cache (5 minutes) keyed by normalized query string to reduce repeated TMDB calls.
+> * Filter results to `media_type` in `("movie", "tv")`, limit to 12 items, and normalize each to: `tmdb_id`, `media_type`, `title`, `poster_path`, `release_date`, `overview`, and `already_in_queue` (boolean checked against the current user's queue).
+> 
+> 
+> * **`GET /api/queue?status=`**
+> * Returns only the logged-in user's saved items, ordered by `created_at DESC`.
+> * Optional `status` filter (`plan_to_watch`, `watching`, `done`).
+> * Also include simple counts for each status (`all`, `plan_to_watch`, `watching`, `done`) so the UI can show badges on filter tabs.
+> 
+> 
+> * **`POST /api/queue`**
+> * Adds an item to the logged-in user's queue (`INSERT OR IGNORE`). Returns the saved item and `201 Created` (or `409 Conflict` / `{ saved: false }` if already present).
+> 
+> 
+> * **`PATCH /api/queue/{item_id}`**
+> * Updates `status`, `rating` (1–5 or null), and/or `note`—strictly verifying `WHERE id = ? AND user_id = ?`.
+> 
+> 
+> * **`DELETE /api/queue/{item_id}`**
+> * Deletes the item—strictly verifying `WHERE id = ? AND user_id = ?`.
+> 
+> 
+> 
+> 
+> #### 6. Frontend UI & UX (`static/index.html`, `styles.css`, `app.js`)
+> 
+> 
+> * **Visual style:** Modern, clean, responsive **dark-mode** UI (CSS Grid, smooth hover states, crisp typography, subtle cards).
+> * **Logged-out view:**
+> * Centered auth card with a clean toggle between **Log In** and **Create Account**.
+> * Inline error messages for invalid credentials, duplicate usernames, or short passwords.
+> 
+> 
+> * **Logged-in view:**
+> * Sticky header with app title, quick search input, logged-in username, and **Logout** button.
+> * **Search Results Section:**
+> * Shows TMDB poster (`[https://image.tmdb.org/t/p/w342](https://image.tmdb.org/t/p/w342)`), media badge (`MOVIE` / `TV`), release date (with an **"Upcoming"** badge if the release date is in the future), truncated overview, and an **Add to Queue** button (disabled/shows **"In Queue"** if already saved).
+> * Clean placeholder block if a poster image is missing.
+> 
+> 
+> * **My Queue Section:**
+> * Filter tabs with live counts: **All**, **Plan to Watch**, **Watching**, **Done**.
+> * Each card displays poster, title, media badge, release date / **"Upcoming"** countdown badge (e.g., `"In 14 days"`), a **status dropdown**, an interactive **1–5 star rating** control, a compact **personal note** field (auto-saves on blur or Save button), and a **Remove** button.
+> * Empty states when there are no search results or the selected queue filter is empty.
+> 
+> 
+> * **Feedback:** Subtle toast notifications for actions (*Added to queue*, *Updated*, *Removed*, or API errors).
+> * **Security:** Safely escape all dynamic text before inserting into the DOM (prevent XSS via `textContent` or an HTML escape helper).
+> 
+> 
+> 
+> 
+> #### 7. Setup Instructions (`README.md`)
+> 
+> 
+> Include exact copy-paste terminal commands for Windows and macOS/Linux to:
+> 1. Create and activate a Python virtual environment (`venv`).
+> 2. Install dependencies from `requirements.txt`.
+> 3. Copy `.env.example` to `.env` and fill in `TMDB_API_KEY` and `SECRET_KEY`.
+> 4. Start the server with `uvicorn main:app --reload` and open `[http://127.0.0.1:8000](http://127.0.0.1:8000)`.
+> 
+> 
+> Write clean, readable, well-commented code with proper error handling throughout.
+
+---
+
+Paste that into Antigravity IDE, let it create the files, drop your 32-character **TMDB API Key** into `.env`, and run it.
